@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemini Chat + RAG</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --text:#1c1e21; --user:#2563eb; --bot:#e8eaee; --border:#d8dbe0; --ok:#16a34a; --warn:#d97706; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14161a; --card:#1d2025; --text:#e6e8eb; --bot:#2a2e35; --border:#33373e; } }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:flex; justify-content:center; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,sans-serif; }
+  main { flex:1; max-width:760px; min-width:0; display:flex; flex-direction:column; background:var(--card); border-inline:1px solid var(--border); }
+  header { padding:12px 18px; border-bottom:1px solid var(--border); display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  header h1 { font-size:16px; margin:0; margin-right:auto; }
+  .toggle, .ctl { font-size:13px; display:flex; align-items:center; gap:6px; cursor:pointer; }
+  select { font:inherit; font-size:13px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:2px 4px; }
+  #status { padding:6px 18px; font-size:12.5px; opacity:.8; border-bottom:1px solid var(--border); min-height:30px; }
+  #log { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:12px; }
+  .msg { max-width:85%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .user { align-self:flex-end; background:var(--user); color:#fff; border-bottom-right-radius:4px; }
+  .bot { align-self:flex-start; background:var(--bot); border-bottom-left-radius:4px; }
+  .bot.error { color:#c0392b; }
+  .sources { align-self:flex-start; max-width:85%; font-size:12.5px; opacity:.85; margin-top:-6px; }
+  .sources summary, aside summary { cursor:pointer; }
+  .sources div { margin:6px 0 0 14px; padding:6px 10px; border-left:3px solid var(--user); background:var(--bot); border-radius:4px; white-space:pre-wrap; }
+  form { display:flex; gap:8px; padding:14px; border-top:1px solid var(--border); }
+  textarea { flex:1; resize:none; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); font:inherit; max-height:140px; }
+  button { padding:0 18px; border:0; border-radius:10px; background:var(--user); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.secondary { background:transparent; color:var(--text); border:1px solid var(--border); padding:6px 12px; }
+  .empty { margin:auto; opacity:.55; }
+
+  /* ---- architecture panel ---- */
+  aside { display:none; width:440px; flex-shrink:0; overflow-y:auto; padding:16px; background:var(--bg); border-right:1px solid var(--border); font-size:13px; }
+  body.arch aside { display:block; }
+  aside h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; opacity:.65; margin:18px 0 8px; }
+  aside h2:first-child { margin-top:0; }
+  .lane { display:flex; flex-direction:column; gap:0; }
+  .node { border:1.5px solid var(--border); background:var(--card); border-radius:10px; padding:8px 12px; transition:border-color .2s, box-shadow .2s; }
+  .node b { display:block; font-size:13px; }
+  .node span { display:block; opacity:.75; font-size:12px; word-break:break-word; }
+  .node.active { border-color:var(--warn); box-shadow:0 0 0 3px color-mix(in srgb, var(--warn) 25%, transparent); animation:pulse 1s infinite; }
+  .node.done { border-color:var(--ok); }
+  .arrow { text-align:center; line-height:1; font-size:15px; opacity:.5; padding:3px 0; }
+  .ms { float:right; font-variant-numeric:tabular-nums; opacity:.8; }
+  .hit { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:7px 10px; margin-bottom:6px; }
+  .hit .bar { height:5px; background:var(--bot); border-radius:3px; margin:4px 0; overflow:hidden; }
+  .hit .bar i { display:block; height:100%; background:var(--user); }
+  .hit p { margin:0; opacity:.75; white-space:pre-wrap; max-height:5.5em; overflow:hidden; }
+  aside pre { white-space:pre-wrap; word-break:break-word; background:var(--card); border:1px solid var(--border); border-radius:8px; padding:8px; max-height:260px; overflow:auto; font-size:11.5px; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; background:var(--card); border:1px solid var(--border); border-radius:8px; padding:8px 10px; }
+  .kv div:nth-child(odd) { opacity:.65; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 5px transparent; } }
+  @media (max-width: 1100px) { body.arch { flex-direction:column; overflow:auto; } aside { width:auto; max-height:50vh; border:0; border-bottom:1px solid var(--border); } }
+</style>
+</head>
+<body>
+<aside id="arch">
+  <h2>Indexing pipeline (runs on upload)</h2>
+  <div class="lane" id="lane-index">
+    <div class="node" id="n-docs"><b>1. Documents</b><span>loading…</span></div><div class="arrow">↓</div>
+    <div class="node" id="n-split"><b>2. Split into chunks</b><span></span></div><div class="arrow">↓</div>
+    <div class="node" id="n-embed-docs"><b>3. Embed each chunk</b><span></span></div><div class="arrow">↓</div>
+    <div class="node" id="n-store"><b>4. Vector database (SQLite)</b><span></span></div>
+  </div>
+
+  <h2>Query pipeline (runs on every question)</h2>
+  <div class="lane" id="lane-query">
+    <div class="node" id="q-question"><b>1. Question</b><span>waiting for a question…</span></div><div class="arrow">↓</div>
+    <div class="node" id="q-embed"><b>2. Embed the question <span class="ms"></span></b><span></span></div><div class="arrow">↓</div>
+    <div class="node" id="q-search"><b>3. Cosine search → top-K chunks <span class="ms"></span></b><span></span></div><div class="arrow">↓</div>
+    <div class="node" id="q-prompt"><b>4. Build prompt (instructions + context + chat history)</b><span></span></div><div class="arrow">↓</div>
+    <div class="node" id="q-llm"><b>5. Gemini generates <span class="ms"></span></b><span></span></div><div class="arrow">↓</div>
+    <div class="node" id="q-answer"><b>6. Streamed answer + sources</b><span></span></div>
+  </div>
+
+  <h2>Retrieved context (last question)</h2>
+  <div id="hits"><span style="opacity:.6">Nothing yet.</span></div>
+
+  <h2>Prompt sent to Gemini</h2>
+  <div class="kv" id="promptstats"><div>Status</div><div>Nothing yet</div></div>
+  <details style="margin-top:8px"><summary>Show full system prompt</summary><pre id="promptText"></pre></details>
+</aside>
+
+<main>
+  <header>
+    <h1>Gemini Chat + RAG</h1>
+    <button id="upload" type="button" class="secondary">Upload document</button>
+    <input type="file" id="file" accept=".txt,.md,text/plain,text/markdown" hidden>
+    <label class="toggle"><input type="checkbox" id="rag" checked> Use my documents</label>
+    <label class="ctl">Context chunks
+      <select id="topk"><option>3</option><option selected>5</option><option>8</option><option>12</option></select>
+    </label>
+    <select id="history" title="Past chats stored in the database"><option value="">Past chats…</option></select>
+    <button id="archBtn" type="button" class="secondary">Architecture</button>
+    <button id="clear" type="button" class="secondary">New chat</button>
+  </header>
+  <div id="status">Documents: loading…</div>
+  <div id="log"><div class="empty">Say hello to start the conversation.</div></div>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Type a message… (Enter to send, Shift+Enter for new line)" autofocus></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const log = $("log"), form = $("form"), input = $("input"), send = $("send");
+  const status = $("status"), fileInput = $("file"), uploadBtn = $("upload");
+  const ragBox = $("rag"), topkSel = $("topk");
+  let messages = [];
+  let cfg = null;
+  let conversationId = null;
+
+  // ---------- architecture panel helpers ----------
+  function setNode(id, state, text, ms) {
+    const n = $(id);
+    n.classList.remove("active", "done");
+    if (state) n.classList.add(state);
+    if (text !== undefined) n.querySelector(":scope > span:not(.ms)").textContent = text;
+    const m = n.querySelector(".ms");
+    if (m) m.textContent = ms == null ? "" : `${ms} ms`;
+  }
+  function renderIndexInfo(stats, config) {
+    if (config) cfg = config;
+    const c = cfg || {};
+    setNode("n-docs", "done", `${stats.docs} file(s) in docs/ (.txt, .md)`);
+    setNode("n-split", "done", `${c.CHUNK_SIZE || "?"} characters per chunk, ${c.CHUNK_OVERLAP || "?"} overlap`);
+    setNode("n-embed-docs", "done", `${c.EMBED_MODEL || "?"} → ${stats.dims}-number vector per chunk`);
+    setNode("n-store", "done", `${stats.dbFile}: ${stats.chunks} chunks + vectors · ${stats.conversations} chats, ${stats.messages} messages saved`);
+  }
+  function resetQuery() {
+    for (const id of ["q-embed", "q-search", "q-prompt", "q-llm", "q-answer"]) setNode(id, "", "", null);
+  }
+  function showDocs(docs, note = "") {
+    status.textContent = `Documents (${docs.length}): ${docs.join(", ") || "none"}${note ? " — " + note : ""}`;
+  }
+  function loadDocs(note) {
+    return fetch("/docs").then((r) => r.json()).then((d) => {
+      showDocs(d.docs, note);
+      renderIndexInfo(d.stats, d.config);
+      return d;
+    });
+  }
+  loadDocs().catch(() => showDocs([], "could not load"));
+
+  function renderHits(hits) {
+    const box = $("hits");
+    box.replaceChildren();
+    if (!hits || !hits.length) { box.textContent = "No documents were used for this answer."; return; }
+    for (const h of hits) {
+      const d = document.createElement("div"); d.className = "hit";
+      const t = document.createElement("div");
+      t.textContent = `[${h.n}] ${h.source} · chunk ${h.chunk} · similarity ${h.score}`;
+      const bar = document.createElement("div"); bar.className = "bar";
+      const i = document.createElement("i"); i.style.width = `${Math.max(0, Math.min(1, h.score)) * 100}%`;
+      bar.appendChild(i);
+      const p = document.createElement("p"); p.textContent = h.text;
+      d.append(t, bar, p); box.appendChild(d);
+    }
+  }
+  function renderPromptStats(t, timing) {
+    const rows = [
+      ["Model", t.model],
+      ["Mode", t.rag ? `RAG, top ${t.topK} chunks` : "plain chat (no documents)"],
+      ["Context passages", t.rag ? `${t.hits.length} (${t.contextChars} characters)` : "0"],
+      ["Chat messages sent", String(t.historyMsgs)],
+      ["Prompt size", `${t.promptChars} characters ≈ ${t.approxTokens} tokens`],
+    ];
+    if (t.rag && t.query !== t.question) rows.push(["Search query", t.query + "  (follow-up: previous question added)"]);
+    if (timing) {
+      rows.push(["First token after", `${timing.firstTokenMs} ms`], ["Total time", `${timing.totalMs} ms`]);
+    }
+    const box = $("promptstats"); box.replaceChildren();
+    for (const [k, v] of rows) {
+      const a = document.createElement("div"), b = document.createElement("div");
+      a.textContent = k; b.textContent = v; box.append(a, b);
+    }
+    $("promptText").textContent = t.systemPrompt || "You are a helpful, concise assistant. (no document context)";
+  }
+
+  $("archBtn").addEventListener("click", () => document.body.classList.toggle("arch"));
+
+  // ---------- chat ----------
+  function add(role, text, cls = "") {
+    log.querySelector(".empty")?.remove();
+    const el = document.createElement("div");
+    el.className = `msg ${role === "user" ? "user" : "bot"} ${cls}`;
+    el.textContent = text;
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+  function addSources(sources) {
+    const box = document.createElement("details");
+    box.className = "sources";
+    const sum = document.createElement("summary");
+    sum.textContent = `Sources (${sources.length})`;
+    box.appendChild(sum);
+    for (const s of sources) {
+      const d = document.createElement("div");
+      d.textContent = `[${s.n}] ${s.source} · chunk ${s.chunk} · score ${s.score}\n${s.text}`;
+      box.appendChild(d);
+    }
+    log.appendChild(box);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = ""; input.style.height = "auto";
+    messages.push({ role: "user", content: text });
+    add("user", text);
+    const bot = add("bot", "…");
+    send.disabled = true;
+
+    const useRag = ragBox.checked;
+    resetQuery();
+    setNode("q-question", "done", text);
+    if (useRag) setNode("q-embed", "active", "turning the question into a vector…");
+    else for (const id of ["q-embed", "q-search"]) setNode(id, "", "skipped (documents switched off)");
+
+    try {
+      const res = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages, useRag, topK: Number(topkSel.value), conversationId }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "", trace = null, reply = "", timing = null;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+
+        if (!trace) {                       // first line = retrieval trace
+          const nl = buf.indexOf("\n");
+          if (nl < 0) continue;
+          trace = JSON.parse(buf.slice(0, nl));
+          buf = buf.slice(nl + 1);
+          if (trace.rag) {
+            setNode("q-embed", "done", trace.query.length > 90 ? trace.query.slice(0, 90) + "…" : trace.query, trace.timings.embedMs);
+            setNode("q-search", "done", `compared against ${trace.stats.chunks} chunks, kept the best ${trace.hits.length}`, trace.timings.searchMs);
+          }
+          setNode("q-prompt", "done", `${trace.promptChars} characters ≈ ${trace.approxTokens} tokens`);
+          setNode("q-llm", "active", `${trace.model} is writing…`);
+          renderHits(trace.hits); renderPromptStats(trace);
+        }
+        const cut = buf.indexOf("\u0001");  // trailer = timings
+        if (cut >= 0) { timing = JSON.parse(buf.slice(cut + 1)); reply = buf.slice(0, cut); }
+        else reply = buf;
+        if (reply) bot.textContent = reply;
+        log.scrollTop = log.scrollHeight;
+      }
+      if (reply.startsWith("Error:")) throw new Error(reply);
+      messages.push({ role: "assistant", content: reply });
+      if (timing) {
+        conversationId = timing.conversationId;
+        loadHistory(); loadDocs().catch(() => {});
+        setNode("q-llm", "done", `first token after ${timing.firstTokenMs} ms`, timing.totalMs);
+        renderPromptStats(trace, timing);
+      }
+      setNode("q-answer", "done", `${reply.length} characters` + (trace.rag ? `, ${trace.hits.length} sources` : ""));
+      if (trace.rag && trace.hits.length) addSources(trace.hits);
+    } catch (err) {
+      messages.pop();
+      bot.textContent = err.message;
+      bot.classList.add("error");
+      for (const id of ["q-embed", "q-search", "q-prompt", "q-llm"]) $(id).classList.remove("active");
+    } finally {
+      send.disabled = false;
+      input.focus();
+    }
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+  });
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
+  });
+  // ---------- saved chats (from the database) ----------
+  const historySel = $("history");
+  async function loadHistory() {
+    const { conversations } = await (await fetch("/conversations")).json();
+    historySel.replaceChildren(new Option("Past chats…", ""));
+    for (const c of conversations) historySel.add(new Option(c.title, c.id));
+    if (conversationId) historySel.value = String(conversationId);
+  }
+  historySel.addEventListener("change", async () => {
+    if (!historySel.value) return;
+    const data = await (await fetch(`/conversations/${historySel.value}`)).json();
+    conversationId = data.id;
+    messages = data.messages.map((m) => ({ role: m.role, content: m.content }));
+    log.replaceChildren();
+    for (const m of data.messages) {
+      add(m.role, m.content);
+      if (m.sources.length) addSources(m.sources);
+    }
+  });
+  loadHistory().catch(() => {});
+
+  $("clear").addEventListener("click", () => {
+    conversationId = null; historySel.value = "";
+    messages = [];
+    log.innerHTML = '<div class="empty">Say hello to start the conversation.</div>';
+    resetQuery(); setNode("q-question", "", "waiting for a question…");
+    $("hits").textContent = "Nothing yet.";
+  });
+
+  // ---------- upload ----------
+  uploadBtn.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files[0];
+    fileInput.value = "";
+    if (!file) return;
+    uploadBtn.disabled = true;
+    status.textContent = `Uploading and indexing ${file.name}…`;
+    for (const id of ["n-split", "n-embed-docs", "n-store"]) setNode(id, "active");
+    try {
+      const content = await file.text();
+      const res = await fetch("/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: file.name, content }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      showDocs(data.docs, `indexed ${data.name} (${data.chunks} chunks total)`);
+      renderIndexInfo(data.stats);
+    } catch (err) {
+      status.textContent = `Upload failed: ${err.message}`;
+      loadDocs().catch(() => {});
+    } finally {
+      uploadBtn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
