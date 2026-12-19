@@ -147,3 +147,18 @@ Environment variables: `GOOGLE_API_KEY` (required), `PORT` (default 3000), `VECT
 - **Answers ignore a new file**: check that it appears in the document list under the header
   and that the upload finished indexing.
 - **Port already in use**: start with `PORT=3001 node server.js`.
+
+## Web UI (Sid's Agent)
+
+The default interface lives in [ui/](ui/) and is split into separate files:
+
+| File | Purpose |
+|---|---|
+| `ui/index.html` | Markup |
+| `ui/styles.css` | Styles and both themes (edit the colour variables at the top) |
+| `ui/app.js` | Chat logic: streaming, history, sources, settings, upload. Edit `CONFIG` at the top to change the name, tagline and suggested prompts |
+| `ui/markdown.js` | Markdown renderer with code highlighting (HTML-escapes everything, so replies cannot run scripts) |
+| `ui/theme-init.js` | Applies the saved theme before first paint |
+
+Run `node server.js` and open http://localhost:3000. The previous interface, with the Architecture
+panel and Past chats menu, is still available at http://localhost:3000/classic.

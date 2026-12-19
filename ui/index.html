@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>Sid's Agent | RAG Assistant</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%236366f1'/%3E%3Cstop offset='1' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 7l2.2 6.3L25 16l-6.8 2.7L16 25l-2.2-6.3L7 16l6.8-2.7z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/ui/styles.css">
+  <script src="/ui/theme-init.js"></script>
+</head>
+<body>
+  <!-- Icon sprite: referenced with <use href="#i-name"> -->
+  <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+      <symbol id="i-clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0"/><circle cx="15" cy="6" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="18" r="2.2"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 017.5 4H16"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="bg" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="topbar glass">
+      <div class="brand">
+        <span class="badge badge-agent" aria-hidden="true"><svg class="ic"><use href="#i-sparkle"/></svg></span>
+        <div class="brand-text">
+          <h1 id="brandName">Sid's Agent</h1>
+          <p class="status" id="status" data-state="online"><span class="dot" aria-hidden="true"></span><span id="statusText">Online</span></p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings"><svg class="ic"><use href="#i-sliders"/></svg></button>
+        <button id="themeBtn" class="theme-switch" type="button" role="switch" aria-checked="true" aria-label="Toggle dark mode">
+          <span class="ts-icon ts-sun" aria-hidden="true"><svg class="ic"><use href="#i-sun"/></svg></span>
+          <span class="ts-icon ts-moon" aria-hidden="true"><svg class="ic"><use href="#i-moon"/></svg></span>
+          <span class="ts-knob" aria-hidden="true">
+            <svg class="ic ts-knob-sun"><use href="#i-sun"/></svg>
+            <svg class="ic ts-knob-moon"><use href="#i-moon"/></svg>
+          </span>
+        </button>
+        <button id="newChatBtn" class="btn btn-ghost" type="button"><svg class="ic"><use href="#i-plus"/></svg><span>New chat</span></button>
+      </div>
+
+      <div id="settings" class="popover glass" role="dialog" aria-label="Settings" hidden>
+        <label class="switch-row">
+          <span><strong>Use my documents</strong><small>Answer from your uploaded files (RAG)</small></span>
+          <input id="ragToggle" type="checkbox" role="switch" checked>
+        </label>
+        <label class="select-row">
+          <span><strong>Context chunks</strong><small>How much document text the model sees</small></span>
+          <select id="topK"><option>3</option><option selected>5</option><option>8</option><option>12</option></select>
+        </label>
+        <div class="docs">
+          <div class="docs-head"><strong>Documents</strong><span id="docStats" class="muted"></span></div>
+          <ul id="docList" class="doc-list"></ul>
+          <button id="uploadBtn" class="btn btn-ghost btn-block" type="button"><svg class="ic"><use href="#i-clip"/></svg><span>Upload .txt or .md</span></button>
+        </div>
+      </div>
+    </header>
+
+    <main class="stage">
+      <div class="scroller" id="scroller">
+        <div class="column">
+          <section id="welcome" class="welcome" aria-labelledby="welcomeTitle">
+            <span class="badge badge-agent badge-xl" aria-hidden="true"><svg class="ic"><use href="#i-sparkle"/></svg></span>
+            <h2 id="welcomeTitle">Hi, I'm Sid's Agent</h2>
+            <p id="tagline" class="tagline"></p>
+            <div id="suggestions" class="suggestions" role="list"></div>
+          </section>
+          <div id="log" class="log" role="log" aria-live="off" aria-label="Conversation"></div>
+        </div>
+      </div>
+
+      <button id="toBottom" class="to-bottom glass" type="button" aria-label="Scroll to latest message" hidden><svg class="ic"><use href="#i-down"/></svg></button>
+
+      <div class="composer-wrap">
+        <form id="form" class="composer glass" autocomplete="off">
+          <button id="attachBtn" class="icon-btn" type="button" aria-label="Upload a document"><svg class="ic"><use href="#i-clip"/></svg></button>
+          <label for="input" class="sr-only">Message</label>
+          <textarea id="input" rows="1" maxlength="8000" placeholder="Ask Sid's Agent anything..."></textarea>
+          <button id="sendBtn" class="send" type="submit" aria-label="Send message" disabled><svg class="ic"><use href="#i-send"/></svg></button>
+        </form>
+        <p class="hint">Enter to send · Shift+Enter for a new line</p>
+      </div>
+    </main>
+  </div>
+
+  <input id="fileInput" type="file" accept=".txt,.md,text/plain,text/markdown" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="announcer" class="sr-only" aria-live="polite"></div>
+
+  <script src="/ui/markdown.js"></script>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

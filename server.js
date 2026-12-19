@@ -109,9 +109,26 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    return fs.createReadStream(path.join(__dirname, "public", "index.html")).pipe(res);
+  // ---- Front end: the new UI lives in ui/ (markup, styles and scripts are separate files) ----
+  if (req.method === "GET") {
+    const urlPath = req.url.split("?")[0];
+    const types = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
+    const serve = (file, extraHeaders = {}) => {
+      const type = types[path.extname(file)];
+      if (!type || !fs.existsSync(file)) { res.writeHead(404); return res.end("Not found"); }
+      res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", ...extraHeaders });
+      fs.createReadStream(file).pipe(res);
+    };
+    if (urlPath === "/" || urlPath === "/index.html") {
+      // Strict CSP: only our own files can run, which is a second line of defence against XSS.
+      return serve(path.join(__dirname, "ui", "index.html"), {
+        "Content-Security-Policy":
+          "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
+        "X-Content-Type-Options": "nosniff",
+      });
+    }
+    if (urlPath.startsWith("/ui/")) return serve(path.join(__dirname, "ui", path.basename(urlPath)));
+    if (urlPath === "/classic") return serve(path.join(__dirname, "public", "index.html")); // previous UI with the Architecture panel
   }
 
   // /chat streams: line 1 = JSON trace of the retrieval step, then the answer text,
